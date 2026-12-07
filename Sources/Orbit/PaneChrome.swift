@@ -33,6 +33,8 @@ extension PaneController {
     func activeStateChanged() {
         view.topBar.needsDisplay = true
         view.needsDisplay = true
+        // Side by side, the active pane is the one whose path reads at full strength (the address bar shows it too).
+        view.pathBar.alphaValue = !isActive && (tab?.panes.count ?? 1) > 1 ? 0.5 : 1
         view.contentAlpha = Settings.shared.dimNonFocusedPanes && !isActive && (tab?.panes.count ?? 1) > 1 ? 0.55 : 1
         fileView.focusView.needsDisplay = true
         if let lv = fileView as? FileListController {
@@ -200,12 +202,11 @@ final class PaneTopBar: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let pane else { return }
         let many = (pane.tab?.panes.count ?? 1) > 1
-        // A short grabber, centered: glowing on the active pane, faint on hover. Drag it to reorder panes.
-        guard many else { return }
-        let w: CGFloat = pane.isActive ? 34 : 26
-        let grab = NSRect(x: (bounds.width - w) / 2, y: 3.5, width: w, height: 3)
-        if pane.isActive { gradientFill(grab, radius: 1.5) }
-        else if hovering { roundedFill(grab, Theme.current.faintText, 1.5) }
+        // A short grabber, centered, only under the pointer: drag it to reorder panes. At rest nothing is drawn, so
+        // the panes' headers don't read as a second row of tabs under the window's own.
+        guard many, hovering else { return }
+        let grab = NSRect(x: (bounds.width - 30) / 2, y: 3.5, width: 30, height: 3)
+        roundedFill(grab, Theme.current.faintText, 1.5)
     }
 
     @objc private func closePane() {

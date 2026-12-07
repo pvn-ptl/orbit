@@ -979,7 +979,9 @@ enum SelfTest {
             }
         case "browse":
             // A window with one pane on --folder (Applications shows the gallery); `--gallery-filter N`, `--gallery-sort N`.
-            let c = AppDelegate.shared!.open(state: WindowState(tabs: [TabState(panes: [Settings.shared.defaultPaneState(path: (folder ?? url("alpha")).path)])]))
+            // `--two` opens the folder in two panes side by side.
+            let one = Settings.shared.defaultPaneState(path: (folder ?? url("alpha")).path)
+            let c = AppDelegate.shared!.open(state: WindowState(tabs: [TabState(panes: CommandLine.arguments.contains("--two") ? [one, one] : [one])]))
             win = c.window
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 guard let g = c.activePane.shownGallery else { return }
