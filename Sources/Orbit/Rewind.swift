@@ -17,11 +17,13 @@ enum RewindStore {
         var days: Int
     }
     nonisolated(unsafe) static var last: Snapshot?
+    /// Whose work this is: the home folder, or a demo one for README screenshots.
+    nonisolated(unsafe) static var home = NSHomeDirectory()
 
     static func load(days: Int = 30, done: @escaping (Snapshot) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             let t0 = Date()
-            let home = NSHomeDirectory()
+            let home = RewindStore.home
             let fm = FileManager.default
             let since = Calendar.current.date(byAdding: .day, value: -(days - 1), to: Calendar.current.startOfDay(for: Date()))!
             var local: [String] = []
@@ -188,7 +190,7 @@ final class RewindWindow: ToolWindowController, NSSearchFieldDelegate {
 
     /// For tests: activity that didn't come from Spotlight.
     func inject(_ events: [WorkEvent]) {
-        snapshot = RewindStore.Snapshot(events: events, sessions: Rewind.sessions(events, home: NSHomeDirectory()), made: Date(), days: 30)
+        snapshot = RewindStore.Snapshot(events: events, sessions: Rewind.sessions(events, home: RewindStore.home), made: Date(), days: 30)
         canvas.loading = false
         apply()
     }
@@ -577,7 +579,7 @@ final class RewindCanvas: NSView, NSDraggingSource {
         icon.draw(in: NSRect(x: r.minX + 16, y: r.minY + 14, width: 38, height: 38), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         let title = NSAttributedString(string: s.name, attributes: [.font: Theme.font(15, .semibold), .foregroundColor: t.text])
         title.draw(at: NSPoint(x: r.minX + 64, y: r.minY + 13))
-        let home = NSHomeDirectory()
+        let home = RewindStore.home
         let parent = (s.root as NSString).deletingLastPathComponent
         let place = parent.hasPrefix(home) ? "~" + parent.dropFirst(home.count) : parent
         let sub = NSAttributedString(string: (s.root == home ? "" : place + " · ") + ago(s), attributes: [.font: Theme.font(11.5), .foregroundColor: t.dimText])
@@ -668,7 +670,7 @@ final class RewindCanvas: NSView, NSDraggingSource {
         name.draw(with: NSRect(x: r.minX + 66, y: r.minY + 9, width: r.width - 120, height: 18), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
         let f = DateFormatter()
         f.setLocalizedDateFormatFromTemplate("EEE d MMM j:mm")
-        let home = NSHomeDirectory()
+        let home = RewindStore.home
         let folder = (e.path as NSString).deletingLastPathComponent
         var parts = [e.action.verb.prefix(1).uppercased() + e.action.verb.dropFirst() + " " + f.string(from: e.date)]
         if let src = e.source { parts.append("from " + src) }

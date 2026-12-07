@@ -22,7 +22,9 @@ haptics on hover through the HapticWeb plug-in, a pointer-following halo behind 
   It never touches your settings, session, sidebar or clipboard.
 - `.build/debug/Orbit --icon-sheet out.png` renders every Orbit icon at list, sidebar and grid sizes, dark and light.
 - `.build/debug/Orbit --snapshot out.png [--grid]` renders a window to an image; `--tool browse --folder /Applications`,
-  `--tool rewind [--ask "…"]`, `--tool photos|globe|care…` render those windows. `ORBIT_PERF=1` prints timings to stderr,
+  `--tool rewind [--ask "…"]`, `--tool photos|globe|care…` render those windows. For the README's media:
+  `--home H` (a demo home from `scripts/make-demo-home.swift`), `--backdrop IMG`, and `--record out.mov --demo search|preview|rewind`;
+  `swift scripts/make-gif.swift out.mov out.gif` turns a clip into a GIF. `ORBIT_PERF=1` prints timings to stderr,
   and `--perf-drive` times key presses in Photo Desk and picking and frame rate on the globe.
 
 ## M1 — Core browser
@@ -48,7 +50,7 @@ haptics on hover through the HapticWeb plug-in, a pointer-following halo behind 
 - [x] A tab holds side-by-side panes, two by default. Each pane has its own folder, history, view, sort, columns and icon size
 - [x] ⌘[ / ⌘] new pane left/right of the active one, unlimited; ⌥⌘W close the active pane
 - [x] Hover the line between panes or the outer edges → + button adds a pane there; dragging from + resizes
-- [x] Thin bar along each pane's top; the active pane's bar is the primary color; hovering shows × at its right end
+- [x] Hovering a pane's top edge shows a grip (drag to reorder) and × at its right end; side by side, the inactive pane's path is dimmed
 - [x] Show Pane Buttons setting hides + and ×
 - [x] Click a pane to activate it; Tab / ⇧Tab cycle panes
 - [x] Drag the line between panes to resize; each tab keeps its own sizes
@@ -201,7 +203,7 @@ haptics on hover through the HapticWeb plug-in, a pointer-following halo behind 
 - [x] Automatic preview pane: opens by itself for the selection (images, video, audio, PDF, text/code, folders), closes when nothing is selected;
       ⌘P pauses it; zoomable images with histogram; folder overview
 - [x] New tab style: active tab is a glowing pill chip (no underline bar); pane grabber instead of a top stripe
-- [x] New app icon (gradient folder with a dual-pane mark and an orbit); two other designs in scripts/make-icon.swift
+- [x] App icon: a machined dial, anodized purple, with a steel ball in an engraved track around a pressed-in folder; two other designs in scripts/make-icon.swift
 - [x] Mouse back/forward buttons (MX Master 4 buttons 4/5) and three-finger swipes navigate the pane under the pointer
 - [x] Mac Care (⌃⌘M), built on Mole (`mo`), redesigned in 0.10.0. Every step runs inside the window and no Terminal ever opens.
       Each tool has a planet icon that spins while it works.

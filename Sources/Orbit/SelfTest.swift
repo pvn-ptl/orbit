@@ -33,6 +33,13 @@ enum SelfTest {
         Settings.shared.defaults.set(false, forKey: "reopenWindows")
         makeFixture()
         Settings.shared.defaultInitialPath = url("alpha").path
+        if let h = arg("--home") {
+            // A demo home (scripts/make-demo-home.swift) for README screenshots: its sidebar, its Rewind.
+            StateStore.save(SidebarConfig.defaults(home: URL(fileURLWithPath: h)), "sidebar.json")
+            SidebarStore.shared.reload()
+            RewindStore.home = h
+            Settings.shared.defaultInitialPath = h
+        }
         if let out = IconSheet.path { IconSheet.render(to: out); try? fm.removeItem(at: root); exit(0) }
 
         if let out = snapshotPath { snapshot(to: out); return }
@@ -968,8 +975,17 @@ enum SelfTest {
         case "globe": PhotoGlobeWindow.show(folder: folder ?? url("beta"))
         case "place": PlacePhotosWindow.show(folder: folder ?? url("beta"))
         case "rewind":
-            // `--ask "text"` asks a question once Spotlight has been read.
-            RewindWindow.show()
+            // `--ask "text"` asks a question once Spotlight has been read; `--activity F` shows the JSON events in F instead.
+            if let f = arg("--activity"), let d = try? Data(contentsOf: URL(fileURLWithPath: f)),
+               let raw = try? JSONSerialization.jsonObject(with: d) as? [[String: Any]] {
+                RewindWindow.show(load: false)
+                RewindWindow.current?.inject(raw.compactMap { e in
+                    guard let p = e["path"] as? String, let t = e["date"] as? Double, let a = (e["action"] as? String).flatMap(WorkAction.init) else { return nil }
+                    return WorkEvent(path: p, date: Date(timeIntervalSince1970: t), action: a, source: e["source"] as? String)
+                })
+            } else {
+                RewindWindow.show()
+            }
             if let q = arg("--ask") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
                     guard let w = RewindWindow.current else { return }
@@ -980,8 +996,13 @@ enum SelfTest {
         case "browse":
             // A window with one pane on --folder (Applications shows the gallery); `--gallery-filter N`, `--gallery-sort N`.
             // `--two` opens the folder in two panes side by side.
-            let one = Settings.shared.defaultPaneState(path: (folder ?? url("alpha")).path)
-            let c = AppDelegate.shared!.open(state: WindowState(tabs: [TabState(panes: CommandLine.arguments.contains("--two") ? [one, one] : [one])]))
+            var one = Settings.shared.defaultPaneState(path: (folder ?? url("alpha")).path)
+            if let e = arg("--expand") { one.expanded = e.split(separator: ",").map { (folder ?? url("alpha")).appendingPathComponent(String($0)).path } }
+            // `--right F [--right-grid]` puts F in a second pane, as large thumbnails.
+            var two = arg("--right").map { Settings.shared.defaultPaneState(path: $0) } ?? one
+            if CommandLine.arguments.contains("--right-grid") { two.viewMode = .grid; two.gridIconSize = 104 }
+            let both = CommandLine.arguments.contains("--two") || arg("--right") != nil
+            let c = AppDelegate.shared!.open(state: WindowState(tabs: [TabState(panes: both ? [one, two] : [one])]))
             win = c.window
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 guard let g = c.activePane.shownGallery else { return }
@@ -995,6 +1016,30 @@ enum SelfTest {
         let size = arg("--frame")?.split(separator: ",").compactMap { Double($0) } ?? []
         win?.setFrame(NSRect(x: 60, y: 60, width: size.count == 2 ? size[0] : 1240, height: size.count == 2 ? size[1] : 780), display: true)
         let wait = Double(arg("--wait") ?? "") ?? 6
+        // `--backdrop IMG`: the window centred on a wallpaper of our own, and `--screen` / `--record` take the wallpaper
+        // around it too (the blur behind the window shows the wallpaper, never what's really on screen).
+        var region: String?
+        if let bd = arg("--backdrop"), let img = NSImage(contentsOfFile: bd), let screen = NSScreen.main, let win {
+            let back = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            let iv = NSImageView(frame: NSRect(origin: .zero, size: screen.frame.size))
+            iv.image = img
+            iv.imageScaling = .scaleAxesIndependently
+            back.contentView = iv
+            back.isReleasedWhenClosed = false
+            // Started from a terminal, the app isn't in front: float both windows over everything else.
+            back.level = .floating
+            win.level = NSWindow.Level(NSWindow.Level.floating.rawValue + 1)
+            back.orderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            backdrop = back
+            let vis = screen.visibleFrame, m: CGFloat = 36
+            let w = min(win.frame.width, vis.width - 2 * m), h = min(win.frame.height, vis.height - 2 * m)
+            let f = NSRect(x: vis.midX - w / 2, y: vis.midY - h / 2, width: w, height: h).integral
+            win.setFrame(f, display: true)
+            win.makeKeyAndOrderFront(nil)
+            let r = f.insetBy(dx: -m, dy: -m).intersection(vis)
+            region = "-R\(Int(r.minX)),\(Int(screen.frame.maxY - r.maxY)),\(Int(r.width)),\(Int(r.height))"
+        }
         if tool == "globe" {
             let delay = Double(arg("--apply-after") ?? "") ?? 2.5
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { PhotoGlobeWindow.debugApply(CommandLine.arguments) }
@@ -1025,12 +1070,32 @@ enum SelfTest {
         if tool == "globe", CommandLine.arguments.contains("--select") {
             DispatchQueue.main.asyncAfter(deadline: .now() + max(1, wait - 4)) { PhotoGlobeWindow.debugSelectFirst() }
         }
+        if let movie = arg("--record") {
+            // `--record out.mov --secs N --demo search|preview|rewind`: records the screen while the demo plays.
+            let secs = Double(arg("--secs") ?? "") ?? 6
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                p.arguments = ["-v", "-V\(Int(secs))", "-x"] + (region.map { [$0] } ?? []) + [movie]
+                // The recorder always draws the pointer: park it in the menu bar, outside the clip, and put it back after.
+                // Left of centre: the notch and the corners can have things of their own that open on hover.
+                let h = NSScreen.screens.first?.frame.height ?? 0, was = NSEvent.mouseLocation
+                CGWarpMouseCursorPosition(CGPoint(x: (NSScreen.main?.frame.width ?? 0) * 0.22, y: 4))
+                p.terminationHandler = { _ in
+                    CGWarpMouseCursorPosition(CGPoint(x: was.x, y: h - was.y))
+                    DispatchQueue.main.async { try? FileManager.default.removeItem(at: root); exit(0) }
+                }
+                try? p.run()
+                demo(arg("--demo") ?? "", win: NSApp.keyWindow ?? win)
+            }
+            return true
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
             if CommandLine.arguments.contains("--screen"), let n = (NSApp.keyWindow ?? win)?.windowNumber {
                 // A real screen capture: Metal-drawn layers (map annotations, video) don't render off-screen.
                 let p = Process()
                 p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-                p.arguments = ["-l\(n)", "-o", "-x", path]
+                p.arguments = region.map { [$0, "-x", path] } ?? ["-l\(n)", "-o", "-x", path]
                 try? p.run()
                 p.waitUntilExit()
             } else {
@@ -1040,6 +1105,39 @@ enum SelfTest {
             exit(0)
         }
         return true
+    }
+
+    private static var backdrop: NSWindow?
+
+    /// The scripted part of a README recording. Typing goes through the field editor, as keys would.
+    private static func demo(_ name: String, win: NSWindow?) {
+        func at(_ t: Double, _ f: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + t, execute: f) }
+        func type(_ s: String, from t0: Double, every dt: Double = 0.1) {
+            for (i, ch) in s.enumerated() {
+                at(t0 + Double(i) * dt) { ((NSApp.keyWindow ?? win)?.firstResponder as? NSTextView)?.insertText(String(ch), replacementRange: NSRange(location: NSNotFound, length: 0)) }
+            }
+        }
+        let c = win?.delegate as? BrowserWindowController
+        switch name {
+        case "search":
+            at(1.0) { c?.search.open() }
+            type(arg("--type") ?? "kind:pdf", from: 1.6)
+        case "preview":
+            // Down the list one photo at a time; the preview pane follows.
+            guard let pane = c?.activePane, let w = win else { return }
+            at(0.8) { if let first = pane.rootNodes.first { pane.fileView.select([first.url], scroll: false) } }
+            let down = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil,
+                                        characters: String(UnicodeScalar(NSDownArrowFunctionKey)!), charactersIgnoringModifiers: String(UnicodeScalar(NSDownArrowFunctionKey)!),
+                                        isARepeat: false, keyCode: 125)!
+            for k in 1...4 { at(0.8 + Double(k) * 1.3) { pane.listView.outline.keyDown(with: down) } }
+        case "rewind":
+            guard let r = RewindWindow.current else { return }
+            let q = arg("--type") ?? "the pdf I downloaded last week"
+            at(1.0) { r.window?.makeFirstResponder(r.ask) }
+            type(q, from: 1.3, every: 0.07)
+            at(1.6 + Double(q.count) * 0.07) { r.ask.sendAction(r.ask.action, to: r.ask.target) }
+        default: break
+        }
     }
 
     /// Times the interactions people feel: moving through Photo Desk, hovering and spinning the globe.
